@@ -3,7 +3,7 @@
   "friendly_name": "Sakuga",
   "description": "Anime visual effects: impacts, blade smears, dashes, gunfire, supers and knockouts. Display only.",
   "author": "awizzz",
-  "version": "0.1.0",
+  "version": "1.0.0",
   "link": "",
   "id": "Sakuga",
   "client_side": true,

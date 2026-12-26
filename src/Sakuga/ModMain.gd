@@ -5,7 +5,7 @@ extends Node
 
 const HOOKS := "res://Sakuga/hooks/SakugaGameHooks.gd"
 const CONFIG_PATH := "user://sakuga.json"
-const VERSION := "0.1.0"
+const VERSION := "1.0.0"
 const DEFAULTS := {
 	"on": true,
 	# Whole-screen flashes on heavy hits and knockouts.
