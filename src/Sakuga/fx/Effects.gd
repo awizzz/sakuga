@@ -25,6 +25,11 @@ class Effect:
 	func draw(_back, _front) -> void:
 		pass
 
+	# Whether it is tied to something that is still out there.
+	func is_attached() -> bool:
+		var held = get("target")
+		return held != null and is_instance_valid(held) and not held.disabled
+
 	func progress() -> float:
 		return clamp(float(age) / max(1, life), 0.0, 1.0)
 
@@ -40,13 +45,15 @@ class Impact:
 	var along := 0.0
 	var power := 1.0
 	var hue := {}
+	var form := "torn"
 	var _needles := []
 	var _sparks := []
 	var _spikes := []
 	var _gaps := []
 
-	func _init(where: Vector2, direction: Vector2, strength: float, colors: Dictionary, sd: int) -> void:
+	func _init(where: Vector2, direction: Vector2, strength: float, colors: Dictionary, sd: int, shape := "torn") -> void:
 		at = where
+		form = shape
 		along = direction.angle()
 		power = strength
 		hue = colors
@@ -75,7 +82,7 @@ class Impact:
 	func step() -> void:
 		.step()
 		for spark in _sparks:
-			spark[1] = spark[1] * 0.93 + Vector2(0, 0.26)
+			spark[1] = spark[1] * 0.93 + Vector2(0, _fall())
 			spark[0] += spark[1]
 
 	func draw(back, front) -> void:
@@ -89,8 +96,8 @@ class Impact:
 			var big = []
 			for spike in reach:
 				big.append(spike * 1.35 + 3.0)
-			back.star(at, big, core * 1.5 + 2.0, along, 1.35, hue["deep"] if age > 1 else hue["main"])
-			front.star(at, reach, core, along, 1.35, Palette.PAPER if age < 2 else hue["core"] if age < 4 else hue["main"])
+			back.burst(form, at, big, core * 1.5 + 2.0, along, 1.35, age * 0.22, hue["deep"] if age > 1 else hue["main"])
+			front.burst(form, at, reach, core, along, 1.35, age * 0.22, Palette.PAPER if age < 2 else hue["core"] if age < 4 else hue["main"])
 		var opened = ease_out(age / 9.0)
 		if age < 10 and power > 0.35:
 			var thick = (1.0 - age / 10.0) * (3.0 + 4.0 * power)
@@ -110,7 +117,22 @@ class Impact:
 		for spark in _sparks:
 			if age < spark[3]:
 				var left = 1.0 - float(age) / spark[3]
-				front.needle(spark[0] - spark[1] * 1.6, spark[0], spark[2] * (0.5 + left), hue["core"] if left > 0.6 else hue["main"], 0.8)
+				_draw_spark(front, spark, left, hue["core"] if left > 0.6 else hue["main"])
+
+	# Embers and splinters fall, magic and wind do not.
+	func _fall() -> float:
+		return -0.05 if form == "rune" else 0.0 if form == "gust" else 0.34 if form in ["plate", "splat"] else 0.26
+
+	func _draw_spark(front, spark: Array, left: float, color: Color) -> void:
+		match form:
+			"rune":
+				front.glint(spark[0], spark[2] * (1.5 + 3.0 * left), color)
+			"plate":
+				front.square(spark[0], spark[2] * (0.8 + 1.4 * left), color)
+			"splat":
+				front.disc(spark[0], spark[2] * (0.4 + 0.9 * left), color, 1.0, 7)
+			_:
+				front.needle(spark[0] - spark[1] * 1.6, spark[0], spark[2] * (0.5 + left), color, 0.8)
 
 
 # The line a blade leaves through its target.
@@ -144,7 +166,7 @@ class Cut:
 		front.needle(from + way * 5.0, to - way * 5.0, thick * 0.8, Palette.PAPER, 0.5)
 
 
-# A huge ragged star behind the fighters: they turn into silhouettes on it.
+# A huge shape behind the fighters: they turn into silhouettes on it.
 class Backdrop:
 	extends Effect
 	var at := Vector2()
@@ -152,10 +174,12 @@ class Backdrop:
 	var size := 120.0
 	var hue := {}
 	var hold := 4
+	var form := "torn"
 	var _reach := []
 
-	func _init(where: Vector2, direction: Vector2, radius: float, colors: Dictionary, sd: int, held := 4) -> void:
+	func _init(where: Vector2, direction: Vector2, radius: float, colors: Dictionary, sd: int, held := 4, shape := "torn") -> void:
 		at = where
+		form = shape
 		along = direction.angle()
 		size = radius
 		hue = colors
@@ -164,12 +188,15 @@ class Backdrop:
 		rng.seed = sd
 		for beat in range(4):
 			var reach = []
-			for index in range(19):
+			for index in range(19 if form == "torn" else 13):
 				reach.append(rng.randf_range(0.42, 0.85) * (1.75 if (index * 5 + beat) % 5 == 0 else 0.85))
 			_reach.append(reach)
 
 	func draw(back, _front) -> void:
 		var beat = (age / 2) % 4
+		if form in ["gust", "rune", "splat"]:
+			# These turn or drip instead of being drawn anew.
+			beat = 0
 		var left = 1.0 if age < hold else 1.0 - float(age - hold) / (life - hold)
 		var grown = 0.8 if age == 0 else 1.0
 		var outer = []
@@ -177,9 +204,25 @@ class Backdrop:
 		for spike in _reach[beat]:
 			outer.append(spike * size * grown * (0.55 + 0.45 * left))
 			inner.append(spike * size * grown * 0.72 * left)
-		back.star(at, outer, size * 0.36 * left * left, along, 1.9, hue["deep"])
+		var lean = 1.9 if form == "torn" else 1.35
+		back.burst(form, at, outer, size * 0.36 * left * left, along, lean, age * 0.16, hue["deep"])
 		if left > 0.35:
-			back.star(at, inner, size * 0.26 * left, along, 1.9, hue["main"])
+			back.burst(form, at, inner, size * 0.26 * left, along, lean, age * 0.16, hue["main"])
+		if form == "rune":
+			_draw_circle(back, size * (0.8 + 0.3 * ease_out(age / 6.0)), left)
+
+	# The circle a spell is cast through.
+	func _draw_circle(back, radius: float, left: float) -> void:
+		var turn = age * 0.05
+		back.ring(at, radius, 3.5 * left, hue["core"], 1.0, turn, [], 36)
+		back.ring(at, radius * 0.86, 1.8 * left, hue["main"], 1.0, turn, [], 32)
+		for index in range(8):
+			var a = Vector2(radius * 0.86, 0).rotated(turn + TAU * index / 8.0)
+			var b = Vector2(radius * 0.86, 0).rotated(turn + TAU * (index + 3) / 8.0)
+			back.needle(at + a, at + b, 2.6 * left, hue["core"] if index % 2 == 0 else hue["main"], 0.5)
+		for index in range(24):
+			var spoke = Vector2(1, 0).rotated(-turn * 1.6 + TAU * index / 24.0)
+			back.needle(at + spoke * radius * 0.9, at + spoke * radius * (1.12 if index % 3 == 0 else 1.0), 2.4 * left, hue["core"], 0.2)
 
 
 class Ring:
@@ -292,9 +335,11 @@ class Swing:
 	var to := 1.0
 	var thick := 10.0
 	var hue := {}
+	var style := "blade"
 
-	func _init(center: Vector2, reach: float, start: float, end: float, width: float, colors: Dictionary, sd: int) -> void:
+	func _init(center: Vector2, reach: float, start: float, end: float, width: float, colors: Dictionary, sd: int, way := "blade") -> void:
 		at = center
+		style = way
 		radius = reach
 		from = start
 		to = end
@@ -308,9 +353,24 @@ class Swing:
 		var start = lerp(from, to, ease_out(max(0.0, t - 0.1), 1.8) * 0.92)
 		var end = lerp(from, to, [0.7, 1.0, 1.04][min(2, age)]) + t * 0.12 * sign(to - from)
 		var grow = radius * (1.0 + 0.16 * ease_out(t))
-		back.crescent(at, grow + 5.0, thick * (1.2 - t), start, end, hue["deep"])
-		front.crescent(at, grow, thick * 0.62 * (1.0 - t), start, end, hue["main"])
-		front.crescent(at, grow, max(1.4, thick * 0.24 * (1.0 - t)), lerp(start, end, 0.25), end, Palette.PAPER)
+		if style == "claw":
+			# Three marks side by side, the middle one ahead.
+			for index in range(3):
+				var out = grow + 4.0 - index * 10.0
+				var ahead = 0.1 * sign(to - from) * (1 if index == 1 else 0)
+				back.crescent(at, out + 2.0, thick * 0.7 * (1.15 - t), start + ahead, end + ahead, hue["deep"])
+				front.crescent(at, out, thick * 0.4 * (1.0 - t), start + ahead, end + ahead, hue["core"] if t < 0.4 else hue["main"])
+			return
+		# A machine swings in straight cuts.
+		var steps = 5 if style == "heavy" else 14
+		var bulk = 1.3 if style == "heavy" else 0.75 if style == "fist" else 1.0
+		back.crescent(at, grow + 5.0, thick * bulk * (1.2 - t), start, end, hue["deep"], 1.0, 0.0, 0.65, steps)
+		front.crescent(at, grow, thick * bulk * 0.62 * (1.0 - t), start, end, hue["main"], 1.0, 0.0, 0.65, steps)
+		front.crescent(at, grow, max(1.4, thick * bulk * 0.24 * (1.0 - t)), lerp(start, end, 0.25), end, Palette.PAPER, 1.0, 0.0, 0.65, steps)
+		if style == "spell":
+			for index in range(5):
+				var spot = at + Vector2(grow + 5.0 + 9.0 * (index % 2) + age * 1.1, 0).rotated(lerp(start, end, 0.2 + index * 0.19))
+				front.glint(spot, (8.0 - index % 3 * 2.0) * (1.0 - t), hue["core"], age * 0.12)
 		for index in range(3):
 			var out = grow + 6.0 + index * 5.0 + age * 0.9
 			var a = lerp(start, end, 0.15 + index * 0.18)
@@ -495,3 +555,87 @@ class Slit:
 		for line in _lines:
 			var half = line[1] * (1.0 - ease_out(t, 2.0)) * 0.9
 			front.needle(at + Vector2(line[3] - half, line[0]), at + Vector2(line[3] + half, line[0]), line[2], hue["core"], 0.5)
+
+
+# Something shoots out of the ground.
+class Rise:
+	extends Effect
+	var hue := {}
+	var _jets := []
+
+	func _init(where: Vector2, height: float, colors: Dictionary, sd: int) -> void:
+		hue = colors
+		life = 22
+		rng.seed = sd
+		for index in range(11):
+			var off = rng.randf_range(-1.0, 1.0)
+			_jets.append([
+				where + Vector2(off * height * 0.32, 2.0), Vector2(off * 0.35, -1).normalized() * height * rng.randf_range(0.5, 1.15) * (1.1 - abs(off) * 0.5),
+				rng.randf_range(3.0, 8.0), rng.randi_range(0, 5), index % 3,
+			])
+
+	func draw(back, front) -> void:
+		for jet in _jets:
+			var t = (age - jet[3]) / 15.0
+			if t < 0.0 or t >= 1.0:
+				continue
+			var head = jet[0] + jet[1] * ease_out(t * 1.6)
+			var tail = jet[0] + jet[1] * ease_out(max(0.0, t - 0.25), 2.0)
+			var wide = jet[2] * (1.0 - t * t)
+			back.needle(tail, head + jet[1].normalized() * 5.0, wide * 1.7 + 1.5, hue["deep"], 0.3)
+			if jet[4] < 2:
+				front.needle(tail, head, wide, hue["main"] if jet[4] == 0 or t > 0.4 else hue["core"], 0.3)
+
+
+# A column of light that comes down from the sky, for as long as `target` fires.
+class Pillar:
+	extends Effect
+	var target = null
+	var hue := {}
+	var wide := 40.0
+	var _at := Vector2()
+	var _open := 0.0
+	var _fired := false
+
+	func _init(object, width: float, colors: Dictionary, sd: int) -> void:
+		target = object
+		wide = width
+		hue = colors
+		life = 1 << 20
+		rng.seed = sd
+
+	func step() -> void:
+		.step()
+		if target != null and (not is_instance_valid(target) or target.disabled):
+			target = null
+		var firing = target != null and target.get("active") == true
+		if target != null:
+			_at = target.get_pos_visual()
+		if firing and not _fired:
+			_fired = true
+			_open = 0.8
+		elif firing and target.get("deactivating") != true:
+			_open = min(1.0, _open + 0.2)
+		else:
+			_open *= 0.87
+		if target == null and _open < 0.04:
+			life = age
+
+	func draw(back, front) -> void:
+		if _open < 0.04:
+			return
+		rng.seed = 90001 + age / 2
+		var half = wide * 0.5 * _open * rng.randf_range(0.88, 1.12)
+		var top = Vector2(_at.x, -900.0)
+		var foot = Vector2(_at.x, 0.0)
+		for layer in [[1.5, "deep"], [1.0, "main"]]:
+			var side = Vector2(half * layer[0], 0)
+			back.quad(top - side, top + side, foot + side, foot - side, hue[layer[1]])
+		for index in range(12):
+			var x = rng.randf_range(-2.3, 2.3) * half
+			var y = rng.randf_range(-420.0, -20.0)
+			var tall = rng.randf_range(40.0, 150.0)
+			(back if index % 3 else front).needle(foot + Vector2(x, y), foot + Vector2(x, y - tall), rng.randf_range(1.5, 4.0), hue["core"] if index % 2 else hue["main"], 0.5)
+		for index in range(14):
+			var way = Vector2(rng.randf_range(-1.0, 1.0), -rng.randf_range(0.1, 0.8)).normalized()
+			front.needle(foot + way * half * 0.8, foot + way * half * rng.randf_range(1.6, 3.4), rng.randf_range(2.0, 6.0), hue["core"] if index % 3 == 0 else hue["main"], 0.2)

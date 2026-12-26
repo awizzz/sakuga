@@ -141,3 +141,65 @@ func bolt(points: Array, width: float, color: Color) -> void:
 			points[index] + side, points[index + 1] + side * 0.8,
 			points[index + 1] - side * 0.8, points[index] - side, color
 		)
+
+
+# An arm of a whirlwind: wide at the root, bent, pointed.
+func arm(center: Vector2, angle: float, inner: float, outer: float, width: float, bend: float, color: Color) -> void:
+	var left = Vector2()
+	var right = Vector2()
+	for index in range(7):
+		var t = index / 6.0
+		var spoke = Vector2(1, 0).rotated(angle + bend * t * t)
+		var spot = center + spoke * lerp(inner, outer, t)
+		var side = spoke.tangent() * width * 0.5 * (1.0 - t * t)
+		if index > 0:
+			quad(left, spot + side, spot - side, right, color)
+		left = spot + side
+		right = spot - side
+
+
+# The filled shape of an explosion. `reach` holds one length per ray, `spin` how
+# far it has turned.
+func burst(form: String, center: Vector2, reach: Array, core: float, along: float, lean: float, spin: float, color: Color) -> void:
+	var count = reach.size()
+	match form:
+		"gust":
+			disc(center, core, color)
+			for index in range(count):
+				arm(center, along + TAU * index / count + spin, core * 0.3, reach[index] * 1.2, core * 0.95, 1.0, color)
+		"rune":
+			var most = 0.0
+			for ray in reach:
+				most = max(most, ray)
+			var even = []
+			for index in range(16):
+				even.append(most * ([1.0, 0.5, 0.74, 0.5][index % 4]))
+			star(center, even, core * 1.25, spin * 0.3, 1.0, color)
+		"plate":
+			disc(center, core * 1.15, color, 1.0, 8)
+			for index in range(count):
+				var tip = _leaned(TAU * index / count, reach[index] * 0.92, along, lean)
+				var side = tip.tangent().normalized() * core * (0.3 if index % 2 == 0 else 0.17)
+				quad(center + side, center + tip + side, center + tip - side, center - side, color)
+		"splat":
+			disc(center, core * 1.3, color, 0.88, 18)
+			var most = 1.0
+			for ray in reach:
+				most = max(most, ray)
+			for index in range(count):
+				var odd = reach[index] / most
+				var tip = _leaned(TAU * (index + (odd - 0.6) * 1.3) / count, reach[index] * 0.86, along, lean)
+				var side = tip.tangent().normalized() * core
+				# A finger of slime: broad where it leaves, thin where it is about to let go.
+				var last = [center + side * 0.85, center - side * 0.85]
+				for part in [[0.38, 0.4], [0.62, 0.17], [0.84, 0.12], [0.95, 0.09]]:
+					var next = [center + tip * part[0] + side * part[1], center + tip * part[0] - side * part[1]]
+					quad(last[0], next[0], next[1], last[1], color)
+					last = next
+				triangle(last[0], center + tip, last[1], color)
+				if index % 3 != 0:
+					disc(center + tip * 1.1, core * (0.2 - 0.03 * (index % 3)), color, 1.0, 10)
+				if index % 4 == 1:
+					disc(center + tip * 1.3, core * 0.1, color, 1.0, 7)
+		_:
+			star(center, reach, core, along, lean, color)
